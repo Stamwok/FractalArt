@@ -11,19 +11,35 @@ import UIKit
 
 class MandelbrotView: UIView {
     
-    var startTime: NSDate = NSDate()
-    var endTime: NSDate = NSDate()
+   
     var complexPlane = ComplexPlane()
-    var pixelValue = 1.0
+    var pixelValue = 2.0
     var iterationCount = 100
+    let iterationIncrement = 1
+    let maxIterationCount = 2000
     var rect: CGRect = .zero
     var zoomVal: Double = 1.4
     var colorSet = [UIColor]()
     
+    // Cached values for faster coordinate conversion
+    private var scaleX: Double = 0
+    private var scaleY: Double = 0
+    
     override func draw(_ rect: CGRect) {
-        initializeColors()
-        drawMandelbrotOnComplexPlane(rect: rect)
         self.rect = rect
+        initializeColors()
+        precomputeScales(for: rect)
+        drawMandelbrotOnComplexPlane(rect: rect)
+    }
+    
+    private func precomputeScales(for rect: CGRect) {
+        let width = Double(rect.size.width)
+        let height = Double(rect.size.height)
+        let topLeft = complexPlane.topLeft
+        let bottomRight = complexPlane.bottomRight
+        // Precompute linear scales so we can do: real = topLeft.real + x * scaleX; imagine = topLeft.imagine + y * scaleY
+        scaleX = (bottomRight.real - topLeft.real) / width
+        scaleY = (bottomRight.imagine - topLeft.imagine) / height
     }
     
     func createMandelbrotRectFor(complex: Complex, zoomVal: Double) {
@@ -42,33 +58,43 @@ class MandelbrotView: UIView {
     }
     
     func drawMandelbrotOnComplexPlane(rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+
         let width = Double(rect.size.width)
         let height = Double(rect.size.height)
-        for xVal in stride(from: 0, to: width, by: pixelValue) {
-            for yVal in stride(from: 0, to: height, by: pixelValue) {
-                let complexNum = self.convertViewCoordinatesToComplexCoordinates(x: xVal, y: yVal, rect: rect)
-                let color = self.implementMandelbrotEquationOn(complexNum: complexNum)
-                let path = UIBezierPath(rect: CGRect(x: xVal, y: yVal, width: pixelValue, height: pixelValue))
-                color.set()
-                path.fill()
+        let topLeft = complexPlane.topLeft
+
+        let step = pixelValue
+
+        var y = 0.0
+        while y < height {
+            var x = 0.0
+            while x < width {
+                // Compute complex number directly using precomputed scales
+                let real = topLeft.real + x * scaleX
+                let imagine = topLeft.imagine + y * scaleY
+                let color = implementMandelbrotEquationOn(complexNum: Complex(real: real, imagine: imagine))
+
+                context.setFillColor(color.cgColor)
+                context.fill(CGRect(x: x, y: y, width: step, height: step))
+
+                x += step
             }
+            y += step
         }
     }
     
     func implementMandelbrotEquationOn(complexNum: Complex) -> UIColor {
         var Zn = Complex()
         let c = complexNum
+        // Compare squared modulus to 4.0 to avoid expensive sqrt
         for i in 1...iterationCount {
             Zn = Zn * Zn + c
-            var absoluteNumber: Double {
-                let realSquare = Zn.real*Zn.real
-                let imagineSquare = Zn.imagine*Zn.imagine
-                let riSquare = realSquare + imagineSquare
-                let modulus = sqrt(riSquare)
-                return modulus
-            }
-            if absoluteNumber >= 2 {
-                return colorSet[i]
+            let realSquare = Zn.real * Zn.real
+            let imagineSquare = Zn.imagine * Zn.imagine
+            let modulusSquared = realSquare + imagineSquare
+            if modulusSquared >= 4.0 {
+                return colorSet[min(i, colorSet.count - 1)]
             }
         }
         return .black
@@ -94,15 +120,14 @@ class MandelbrotView: UIView {
     }
     
     func initializeColors() {
-        colorSet.removeAll()
-        for i in 0...iterationCount {
-            var float: CGFloat {
-                return CGFloat(arc4random()) / CGFloat(UInt32.max)
-            }
-            let r = float
-            let g = float
-            let b = float
-            colorSet.append(UIColor.init(red: r, green: g, blue: b, alpha: 1.0))
+        // Only (re)initialize if palette size doesn't match the iteration count + 1
+        if colorSet.count == iterationCount + 1 { return }
+        colorSet.removeAll(keepingCapacity: true)
+        for _ in 0...iterationCount {
+            let r = CGFloat(arc4random()) / CGFloat(UInt32.max)
+            let g = CGFloat(arc4random()) / CGFloat(UInt32.max)
+            let b = CGFloat(arc4random()) / CGFloat(UInt32.max)
+            colorSet.append(UIColor(red: r, green: g, blue: b, alpha: 1.0))
         }
     }
     
@@ -111,7 +136,10 @@ class MandelbrotView: UIView {
             var center = sender.location(in: self)
             print(center)
             zoomVal *= 2
+            iterationCount = min(iterationCount + iterationIncrement, maxIterationCount)
+            print("iterationCount:", iterationCount)
             self.createMandelbrotRectFor(complex: self.convertViewCoordinatesToComplexCoordinates(x: center.x, y: center.y, rect: self.rect), zoomVal: zoomVal)
         }
     }
 }
+

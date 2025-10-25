@@ -20,9 +20,7 @@ class ComplexPlane{
 //    override init() {
 //        super.init()
 //    }
-    init () {
-        
-    }
+    init () {}
     
     init (_ c1: Complex, _ c2: Complex) {
         let tl_real = min(c1.real, c2.real)
